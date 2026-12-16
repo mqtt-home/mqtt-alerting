@@ -223,6 +223,7 @@ func (r *Rule) matches(payload []byte) (bool, string) {
 }
 
 // extractValue returns the payload, or the JSON field at the dot path, as text.
+// A number in the path is an index into a list.
 func extractValue(payload []byte, field string) (string, bool) {
 	if field == "" {
 		return strings.TrimSpace(string(payload)), true
@@ -233,12 +234,20 @@ func extractValue(payload []byte, field string) (string, bool) {
 		return "", false
 	}
 	for _, key := range strings.Split(field, ".") {
-		obj, ok := doc.(map[string]any)
-		if !ok {
-			return "", false
-		}
-		doc, ok = obj[key]
-		if !ok {
+		switch node := doc.(type) {
+		case map[string]any:
+			var ok bool
+			if doc, ok = node[key]; !ok {
+				return "", false
+			}
+		case []any:
+			// A number steps into a list: "systems.0.dhw.0.current_temperature".
+			i, err := strconv.Atoi(key)
+			if err != nil || i < 0 || i >= len(node) {
+				return "", false
+			}
+			doc = node[i]
+		default:
 			return "", false
 		}
 	}

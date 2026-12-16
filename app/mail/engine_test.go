@@ -610,3 +610,25 @@ func TestLivenessNoticesAStuckEngine(t *testing.T) {
 		t.Fatal("healthy although the engine stopped ticking")
 	}
 }
+
+// A number in the field path steps into a list, as a status with several
+// systems, zones or cylinders needs it.
+func TestJSONFieldInList(t *testing.T) {
+	e, got := newEngine(t, `[{
+		"name": "hot-water", "type": "state", "topics": ["home/vaillant/status"],
+		"condition": {"field": "systems.0.dhw.0.current_temperature", "lt": 30}
+	}, {
+		"name": "fault", "type": "state", "topics": ["home/vaillant/status"],
+		"condition": {"field": "systems.0.trouble_codes", "not_equals": "[]"}
+	}, {
+		"name": "second-system", "type": "state", "topics": ["home/vaillant/status"],
+		"condition": {"field": "systems.1.connected", "equals": "false"}
+	}]`)
+
+	e.HandleMessage("home/vaillant/status", []byte(`{"systems":[{"connected":false,"trouble_codes":[],"dhw":[{"current_temperature":24.5}]}]}`), t0)
+	e.Tick(t0.Add(time.Minute))
+
+	if kinds(*got) != "firing:home/vaillant/status" || (*got)[0].Alert.Value != "24.5" {
+		t.Fatalf("got %q", kinds(*got))
+	}
+}

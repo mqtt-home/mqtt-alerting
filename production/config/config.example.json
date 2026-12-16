@@ -191,6 +191,117 @@
         "repeat": "12h"
       },
       {
+        "name": "heating-fault",
+        "description": "the heating reports a fault code (myVAILLANT trouble codes)",
+        "title": "Heating reports a fault: {value}",
+        "resolved_title": "Heating: fault cleared",
+        "type": "state",
+        "topics": [
+          "home/vaillant/status"
+        ],
+        "condition": {
+          "field": "systems.0.trouble_codes",
+          "not_equals": "[]"
+        },
+        "for": "5m",
+        "repeat": "24h"
+      },
+      {
+        "name": "heating-gateway-offline",
+        "description": "the heating's internet gateway lost its connection to the cloud: the values are stale and nothing can be set",
+        "title": "Heating gateway is offline",
+        "resolved_title": "Heating gateway is back online",
+        "type": "state",
+        "topics": [
+          "home/vaillant/status"
+        ],
+        "condition": {
+          "field": "systems.0.connected",
+          "equals": "false"
+        },
+        "for": "30m",
+        "repeat": "24h"
+      },
+      {
+        "name": "heating-water-pressure",
+        "description": "the pressure of the heating circuit is low: water has to be topped up before the heat generator locks out",
+        "title": "Heating water pressure is down to {value} bar",
+        "resolved_title": "Heating water pressure is fine again",
+        "type": "state",
+        "topics": [
+          "home/vaillant/status"
+        ],
+        "condition": {
+          "field": "systems.0.water_pressure",
+          "lt": 1.0
+        },
+        "for": "30m",
+        "repeat": "24h"
+      },
+      {
+        "name": "heating-cycling",
+        "description": "the heat generator started more than 12 times within 24 hours: it is switching on and off instead of running through, which costs efficiency and wears the compressor",
+        "title": "Heat pump is cycling: {value} starts in 24 hours",
+        "resolved_title": "Heat pump no longer cycles",
+        "type": "state",
+        "topics": [
+          "home/vaillant/status"
+        ],
+        "condition": {
+          "field": "systems.0.statistics.0.on_off_cycles_24h",
+          "gt": 12
+        },
+        "for": "1h",
+        "repeat": "24h"
+      },
+      {
+        "name": "hot-water-empty",
+        "description": "the hot water cylinder has been drawn cold",
+        "title": "Hot water cylinder is down to {value} °C",
+        "resolved_title": "Hot water cylinder is warm again",
+        "type": "state",
+        "topics": [
+          "home/vaillant/status"
+        ],
+        "condition": {
+          "field": "systems.0.dhw.0.current_temperature",
+          "lt": 30
+        },
+        "for": "30m"
+      },
+      {
+        "name": "hot-water-not-charged",
+        "description": "the hot water cylinder has not been above 40 °C for 18 hours: the daily charge did not happen or did not get there",
+        "title": "Hot water was not charged for 18 hours ({value} °C)",
+        "resolved_title": "Hot water cylinder is charged again",
+        "type": "state",
+        "topics": [
+          "home/vaillant/status"
+        ],
+        "condition": {
+          "field": "systems.0.dhw.0.current_temperature",
+          "lt": 40
+        },
+        "for": "18h",
+        "repeat": "24h"
+      },
+      {
+        "name": "room-cold",
+        "description": "the room of the first heating zone is below 18 °C: the heating does not keep up or is off",
+        "title": "Room temperature is down to {value} °C",
+        "resolved_title": "Room temperature is back above 18 °C",
+        "type": "state",
+        "topics": [
+          "home/vaillant/status"
+        ],
+        "condition": {
+          "field": "systems.0.zones.0.current_temperature",
+          "lt": 18
+        },
+        "for": "2h",
+        "repeat": "24h"
+      },
+      {
         "name": "node-disk-full",
         "description": "a filesystem of the server is nearly full",
         "title": "Disk {mountpoint} is {value} % full",

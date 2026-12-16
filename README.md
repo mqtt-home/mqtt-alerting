@@ -40,7 +40,8 @@ single wildcard rule covers every service that follows the same convention.
   on `haus/shelly/bridge/state` gives `haus/shelly`; for a group the filter
   without `/#`), `{topic}`, `{value}`, `{rule}`.
 - `condition` — tests the raw payload, or with `field` a dot path into a JSON
-  payload (`"field": "battery"`). Operators: `equals`, `not_equals`, `regex`,
+  payload (`"field": "battery"`); a number steps into a list
+  (`"field": "systems.0.dhw.0.current_temperature"`). Operators: `equals`, `not_equals`, `regex`,
   `lt`, `gt`; all that are set must hold.
 - `for`, `within`, `repeat` — Go durations (`"90s"`, `"10m"`, `"24h"`).
 - `repeat` — re-send a still-firing alert at this interval. Omit for one mail.
@@ -121,6 +122,13 @@ metric does not exist never returns a series.
 | `nuki-battery-critical` | payload = "true" for 10m | Nuki Hub |
 | `roborock-error` | error_code > 0 for 10m | roborock-mqtt |
 | `roborock-stuck` | state is idle, paused, error, charging_problem or charger_disconnected for 15m | roborock-mqtt; catches a vacuum that gave up without an error code |
+| `heating-fault` | the list of fault codes is not empty, for 5m | [mqtt-vaillant](https://github.com/mqtt-home/mqtt-vaillant) |
+| `heating-gateway-offline` | connected = false for 30m | mqtt-vaillant |
+| `heating-water-pressure` | water pressure < 1.0 bar for 30m | mqtt-vaillant |
+| `heating-cycling` | more than 12 starts of the heat generator in 24 hours, for 1h | mqtt-vaillant with a history of 24 hours |
+| `hot-water-empty` | cylinder < 30 °C for 30m | mqtt-vaillant |
+| `hot-water-not-charged` | cylinder < 40 °C for 18h | mqtt-vaillant |
+| `room-cold` | room of the first zone < 18 °C for 2h | mqtt-vaillant |
 | `node-disk-full` | a filesystem is over 85 % for 15m | Prometheus + node-exporter |
 | `node-disk-filling` | at the rate of the last 6h the disk is full within 4 days, for 1h | Prometheus + node-exporter |
 | `node-memory` | memory is over 90 % for 15m | Prometheus + node-exporter |
