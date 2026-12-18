@@ -58,6 +58,12 @@ single wildcard rule covers every service that follows the same convention.
   weekday (`monday` … `sunday`; a day with an empty list has no window).
   When the programme changes, `for` starts again under the new one. `active`
   is the fallback while a message carries no readable schedule.
+- `active_dates` — for a `state` rule: the parts of the year in which it may
+  start, the same every year: `"active_dates": ["11-01..02-29"]` (month-day,
+  both days included; over New Year when the end lies before the start). Use
+  it for what is only wrong in a season, such as an open ventilation bypass
+  in the heating period. Outside of them the rule behaves as outside of
+  `active`; both can be combined.
 - `repeat` — re-send a still-firing alert at this interval. Omit for one mail.
 - `recovery` — send a mail when the alert resolves. Defaults to `true`.
 

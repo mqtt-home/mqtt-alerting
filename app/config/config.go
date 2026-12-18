@@ -121,6 +121,11 @@ type RuleConfig struct {
 	// list per weekday ("monday" ... "sunday"). While a message carries no
 	// readable schedule there, Active applies (or, without it, any time).
 	ActiveField string `json:"active_field,omitempty"`
+	// ActiveDates limits a state rule to parts of the year, every year:
+	// "11-01..02-29" (month-day, both days included; one that ends before it
+	// starts runs over New Year). Outside of them the rule behaves as outside
+	// of its Active windows. Only valid for type "state".
+	ActiveDates []string `json:"active_dates,omitempty"`
 
 	For    Duration `json:"for,omitempty"`
 	Count  int      `json:"count,omitempty"`

@@ -18,6 +18,8 @@ type Rule struct {
 	recovery bool
 	// active: the windows of the day in which a state rule may start
 	active []window
+	// dates: the parts of the year in which a state rule may start
+	dates []dateRange
 }
 
 func compileRules(cfgs []config.RuleConfig) ([]*Rule, error) {
@@ -92,6 +94,19 @@ func compileRule(rc config.RuleConfig) (*Rule, error) {
 				return nil, fmt.Errorf("active: %w", err)
 			}
 			r.active = append(r.active, w)
+		}
+	}
+
+	if len(rc.ActiveDates) > 0 {
+		if rc.Type != config.RuleState {
+			return nil, fmt.Errorf("active_dates is only valid for type %q", config.RuleState)
+		}
+		for _, text := range rc.ActiveDates {
+			d, err := parseDateRange(text)
+			if err != nil {
+				return nil, fmt.Errorf("active_dates: %w", err)
+			}
+			r.dates = append(r.dates, d)
 		}
 	}
 
@@ -487,15 +502,68 @@ func windowsOf(list []any) ([]window, bool) {
 	return windows, true
 }
 
-// timed reports whether the rule is limited to times of the day at all.
+// dateRange is a part of the year, as month*100+day, both days included.
+// end < start runs over New Year.
+type dateRange struct{ start, end int }
+
+func parseDateRange(text string) (dateRange, error) {
+	from, to, ok := strings.Cut(text, "..")
+	if !ok {
+		return dateRange{}, fmt.Errorf("%q: want MM-DD..MM-DD", text)
+	}
+	start, err := parseYearDay(from)
+	if err != nil {
+		return dateRange{}, fmt.Errorf("%q: %w", text, err)
+	}
+	end, err := parseYearDay(to)
+	if err != nil {
+		return dateRange{}, fmt.Errorf("%q: %w", text, err)
+	}
+	return dateRange{start: start, end: end}, nil
+}
+
+func parseYearDay(text string) (int, error) {
+	// a leap year, so that "02-29" can be written
+	t, err := time.Parse("2006-01-02", "2024-"+strings.TrimSpace(text))
+	if err != nil {
+		return 0, fmt.Errorf("%q is not a day of the year (MM-DD)", strings.TrimSpace(text))
+	}
+	return int(t.Month())*100 + t.Day(), nil
+}
+
+func (d dateRange) contains(now time.Time) bool {
+	local := now.Local()
+	day := int(local.Month())*100 + local.Day()
+	if d.start <= d.end {
+		return day >= d.start && day <= d.end
+	}
+	return day >= d.start || day <= d.end
+}
+
+// timed reports whether the rule is limited to certain times at all.
 func (r *Rule) timed() bool {
-	return len(r.active) > 0 || r.cfg.ActiveField != ""
+	return len(r.active) > 0 || len(r.dates) > 0 || r.cfg.ActiveField != ""
+}
+
+func (r *Rule) inSeason(now time.Time) bool {
+	if len(r.dates) == 0 {
+		return true
+	}
+	for _, d := range r.dates {
+		if d.contains(now) {
+			return true
+		}
+	}
+	return false
 }
 
 // activeAt reports whether the rule may start an alert at this time: by the
 // schedule its last message carried, else by its configured windows. A rule
 // without either always may.
 func (r *Rule) activeAt(now time.Time, fromMessage schedule) bool {
+	if !r.inSeason(now) {
+		return false
+	}
 	if fromMessage.defined {
 		return fromMessage.contains(now)
 	}
@@ -541,6 +609,9 @@ func (r *Rule) summary() string {
 			cond += " during the times in " + r.cfg.ActiveField
 		case len(r.cfg.Active) > 0:
 			cond += " between " + strings.Join(r.cfg.Active, ", ")
+		}
+		if len(r.cfg.ActiveDates) > 0 {
+			cond += " from " + strings.Join(r.cfg.ActiveDates, ", ")
 		}
 		return cond
 	case config.RuleCount:

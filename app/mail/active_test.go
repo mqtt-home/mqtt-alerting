@@ -223,3 +223,62 @@ func TestActiveFieldFallsBackToTheConfiguredWindows(t *testing.T) {
 		}
 	}
 }
+
+// An open ventilation bypass is only wrong in the heating period.
+const bypassRule = `[{
+	"name": "bypass-open", "type": "state",
+	"topics": ["wolf-cwl/status/bypass"],
+	"condition": {"equals": "1"},
+	"active_dates": ["11-01..02-29"],
+	"for": "1h"
+}]`
+
+func on(month time.Month, day, hour int) time.Time {
+	return time.Date(2026, month, day, hour, 0, 0, 0, time.Local)
+}
+
+func TestActiveDatesOnlyInTheHeatingPeriod(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		month time.Month
+		day   int
+		want  int
+	}{
+		{"summer", time.July, 15, 0},
+		{"last day before", time.October, 31, 0},
+		{"first day", time.November, 1, 1},
+		{"over new year", time.January, 10, 1},
+		{"last day", time.February, 28, 1},
+		{"day after", time.March, 1, 0},
+	} {
+		e, got := newEngine(t, bypassRule)
+		e.HandleMessage("wolf-cwl/status/bypass", []byte("1"), on(tc.month, tc.day, 8))
+		e.Tick(on(tc.month, tc.day, 9))
+		e.Tick(on(tc.month, tc.day, 10))
+		if firing(got) != tc.want {
+			t.Errorf("%s: fired %d times, want %d", tc.name, firing(got), tc.want)
+		}
+	}
+}
+
+func TestActiveDatesStartCountingWhenTheSeasonBegins(t *testing.T) {
+	e, got := newEngine(t, bypassRule)
+	e.HandleMessage("wolf-cwl/status/bypass", []byte("1"), on(time.October, 31, 20))
+	e.Tick(on(time.October, 31, 23))
+	if firing(got) != 0 {
+		t.Fatalf("fired before the season: %s", kinds(*got))
+	}
+	e.Tick(on(time.November, 1, 0))
+	e.Tick(on(time.November, 1, 1))
+	if firing(got) != 1 {
+		t.Fatalf("did not fire 1h into the season: %s", kinds(*got))
+	}
+}
+
+func TestActiveDatesAreValidated(t *testing.T) {
+	for _, bad := range []string{"11-01", "13-01..02-28", "11-01..02-30", "Nov..Feb"} {
+		if _, err := NewEngine(rules(t, `[{"name":"x","type":"state","topics":["a"],"condition":{"equals":"1"},"active_dates":["`+bad+`"]}]`), t0); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}
