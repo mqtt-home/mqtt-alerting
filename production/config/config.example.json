@@ -271,7 +271,7 @@
       },
       {
         "name": "hot-water-not-charged",
-        "description": "the hot water cylinder is charged between 09:30 and 17:00 and normally passes 40 °C within three and a half hours; five hours into the window it still has not. Outside the window a cold cylinder is normal (after an evening bath it stays cold for 17 hours)",
+        "description": "five hours into the charging time of the hot water the cylinder is still below 40 °C (normally it gets there within three and a half). The charging time is read from the time programme in the status message, so it follows changes made on the heating; the fixed window only applies while a message carries no programme. Outside the charging time a cold cylinder is normal (after an evening bath it stays cold for 17 hours)",
         "title": "Hot water is not being charged ({value} °C)",
         "resolved_title": "Hot water cylinder is charged again",
         "type": "state",
@@ -282,6 +282,7 @@
           "field": "systems.0.dhw.0.current_temperature",
           "lt": 40
         },
+        "active_field": "systems.0.dhw.0.schedule",
         "active": [
           "09:30-17:00"
         ],

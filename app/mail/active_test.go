@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"strconv"
 	"testing"
 	"time"
 )
@@ -124,6 +125,101 @@ func TestActiveIsValidated(t *testing.T) {
 	} {
 		if _, err := NewEngine(rules(t, js), t0); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// The windows come from the message, so changing the time programme on the
+// heating moves the rule along.
+const programmeRule = `[{
+	"name": "hot-water-not-charged", "type": "state",
+	"topics": ["home/vaillant/status"],
+	"condition": {"field": "dhw.temp", "lt": 40},
+	"active_field": "dhw.schedule",
+	"active": ["00:00-00:01"],
+	"for": "5h"
+}]`
+
+func week(window string) string {
+	days := []string{"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
+	out := ""
+	for i, d := range days {
+		if i > 0 {
+			out += ","
+		}
+		out += `"` + d + `": [` + window + `]`
+	}
+	return `{` + out + `, "max_slots_per_day": 3}`
+}
+
+func programme(e *Engine, when time.Time, temp int, schedule string) {
+	e.HandleMessage("home/vaillant/status", []byte(`{"dhw": {"temp": `+itoa(temp)+`, "schedule": `+schedule+`}}`), when)
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+func TestActiveFieldFollowsTheScheduleInTheMessage(t *testing.T) {
+	e, got := newEngine(t, programmeRule)
+	morning := week(`{"start": "09:30", "end": "17:00"}`)
+
+	programme(e, at(0, 0), 22, morning)
+	e.Tick(at(9, 0))
+	e.Tick(at(9, 30))
+	e.Tick(at(14, 29))
+	if firing(got) != 0 {
+		t.Fatalf("fired early: %s", kinds(*got))
+	}
+
+	// the programme is moved to the afternoon: the morning no longer counts
+	afternoon := week(`{"start": "13:00", "end": "24:00"}`)
+	programme(e, at(14, 29), 22, afternoon)
+	e.Tick(at(14, 30))
+	e.Tick(at(17, 59))
+	if firing(got) != 0 {
+		t.Fatalf("still on the old window: %s", kinds(*got))
+	}
+	e.Tick(at(19, 29))
+	if firing(got) != 1 {
+		t.Fatalf("did not fire 5h into the new window: %s", kinds(*got))
+	}
+}
+
+func TestActiveFieldPerWeekday(t *testing.T) {
+	e, got := newEngine(t, programmeRule)
+	// 2026-12-18 is a Friday: only Saturday has a window
+	onlySaturday := `{"friday": [], "saturday": [{"start": "09:30", "end": "17:00"}]}`
+	programme(e, at(9, 30), 22, onlySaturday)
+	e.Tick(at(16, 0))
+	e.Tick(at(23, 0))
+	if len(*got) != 0 {
+		t.Fatalf("fired on a day without a window: %s", kinds(*got))
+	}
+	e.Tick(at(9, 30).AddDate(0, 0, 1))
+	e.Tick(at(14, 30).AddDate(0, 0, 1))
+	if firing(got) != 1 {
+		t.Fatalf("did not fire on Saturday: %s", kinds(*got))
+	}
+}
+
+func TestActiveFieldAcceptsAPlainListOfWindows(t *testing.T) {
+	s, ok := scheduleFrom([]byte(`{"w": [{"start": "22:00", "end": "06:00"}]}`), "w")
+	if !ok || !s.contains(at(23, 0)) || s.contains(at(12, 0)) {
+		t.Fatalf("schedule %+v ok=%v", s, ok)
+	}
+}
+
+// Without a readable schedule the configured windows apply (here: one minute
+// at midnight, so effectively never).
+func TestActiveFieldFallsBackToTheConfiguredWindows(t *testing.T) {
+	e, got := newEngine(t, programmeRule)
+	e.HandleMessage("home/vaillant/status", []byte(`{"dhw": {"temp": 22}}`), at(9, 30))
+	e.Tick(at(16, 0))
+	if len(*got) != 0 {
+		t.Fatalf("got %s", kinds(*got))
+	}
+	for _, broken := range []string{`"soon"`, `{"monday": [{"start": "x", "end": "y"}]}`, `{"other": 1}`} {
+		if _, ok := scheduleFrom([]byte(`{"s": `+broken+`}`), "s"); ok {
+			t.Errorf("%s accepted as a schedule", broken)
 		}
 	}
 }

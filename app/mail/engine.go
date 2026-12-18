@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"reflect"
 	"sort"
 	"sync"
 	"time"
@@ -109,6 +110,8 @@ type instance struct {
 	// state with "active" windows: the condition holds right now, whether or
 	// not it counts (matchSince is only set inside a window)
 	matching bool
+	// state with "active_field": the schedule of the last message
+	schedule schedule
 	// state / count: when the condition started to hold (zero: it doesn't)
 	matchSince time.Time
 	value      string
@@ -290,10 +293,21 @@ func (e *Engine) HandleMessage(topic string, payload []byte, now time.Time) {
 		case config.RuleState:
 			ok, value := r.matches(payload)
 			inst.matching = ok
+			if r.cfg.ActiveField != "" {
+				// An unreadable schedule falls back to the configured windows
+				// rather than keeping one that may be outdated.
+				next, _ := scheduleFrom(payload, r.cfg.ActiveField)
+				if !reflect.DeepEqual(next, inst.schedule) && !inst.firing {
+					// The programme was changed: what was counted under the
+					// old one starts again under the new one.
+					inst.matchSince = time.Time{}
+				}
+				inst.schedule = next
+			}
 			if ok {
 				// Outside the rule's active windows the condition does not
 				// count; evaluate starts the clock when a window opens.
-				if inst.matchSince.IsZero() && r.activeAt(now) {
+				if inst.matchSince.IsZero() && r.activeAt(now, inst.schedule) {
 					inst.matchSince = now
 				}
 				inst.value = value
@@ -345,8 +359,8 @@ func (e *Engine) evaluate(now time.Time) []Event {
 
 		switch r.cfg.Type {
 		case config.RuleState, config.RulePromQL:
-			if len(r.active) > 0 && !inst.firing {
-				switch active := r.activeAt(now); {
+			if r.timed() && !inst.firing {
+				switch active := r.activeAt(now, inst.schedule); {
 				case !active:
 					// The window closed: what was pending is dropped. An
 					// alert that fired stays until the condition clears.

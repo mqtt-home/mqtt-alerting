@@ -51,6 +51,13 @@ single wildcard rule covers every service that follows the same convention.
   alert that has fired stays until the condition clears. Use it where a value
   is only expected at certain times: a cylinder that is charged by a time
   programme is cold in the morning without anything being wrong.
+- `active_field` — read those windows from the message instead, so the rule
+  follows a time programme that is changed on the device:
+  `"active_field": "systems.0.dhw.0.schedule"`. The path leads to a list of
+  `{"start": "09:30", "end": "17:00"}` or to an object with such a list per
+  weekday (`monday` … `sunday`; a day with an empty list has no window).
+  When the programme changes, `for` starts again under the new one. `active`
+  is the fallback while a message carries no readable schedule.
 - `repeat` — re-send a still-firing alert at this interval. Omit for one mail.
 - `recovery` — send a mail when the alert resolves. Defaults to `true`.
 
@@ -138,7 +145,7 @@ metric does not exist never returns a series.
 | `heating-water-pressure` | water pressure < 1.0 bar for 30m | mqtt-vaillant |
 | `heating-cycling` | more than 12 starts of the heat generator in 24 hours, for 1h | mqtt-vaillant with a history of 24 hours |
 | `hot-water-empty` | cylinder < 30 °C for 30m | mqtt-vaillant |
-| `hot-water-not-charged` | cylinder < 40 °C for 5h, counted only between 09:30 and 17:00 (`active`) | mqtt-vaillant; set the window to the time programme of your hot water |
+| `hot-water-not-charged` | cylinder < 40 °C for 5h, counted only during the hot water time programme (`active_field`) | mqtt-vaillant |
 | `room-cold` | room of the first zone < 18 °C for 2h | mqtt-vaillant |
 | `node-disk-full` | a filesystem is over 85 % for 15m | Prometheus + node-exporter |
 | `node-disk-filling` | at the rate of the last 6h the disk is full within 4 days, for 1h | Prometheus + node-exporter |

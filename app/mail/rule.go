@@ -78,6 +78,10 @@ func compileRule(rc config.RuleConfig) (*Rule, error) {
 		return nil, fmt.Errorf("watch is only valid for type %q", config.RulePromQL)
 	}
 
+	if rc.ActiveField != "" && rc.Type != config.RuleState {
+		return nil, fmt.Errorf("active_field is only valid for type %q", config.RuleState)
+	}
+
 	if len(rc.Active) > 0 {
 		if rc.Type != config.RuleState {
 			return nil, fmt.Errorf("active is only valid for type %q", config.RuleState)
@@ -239,32 +243,41 @@ func (r *Rule) matches(payload []byte) (bool, string) {
 
 // extractValue returns the payload, or the JSON field at the dot path, as text.
 // A number in the path is an index into a list.
-func extractValue(payload []byte, field string) (string, bool) {
-	if field == "" {
-		return strings.TrimSpace(string(payload)), true
-	}
-
+// walk follows a dot path into a JSON document; a number steps into a list
+// ("systems.0.dhw.0.current_temperature").
+func walk(payload []byte, field string) (any, bool) {
 	var doc any
 	if err := json.Unmarshal(payload, &doc); err != nil {
-		return "", false
+		return nil, false
 	}
 	for _, key := range strings.Split(field, ".") {
 		switch node := doc.(type) {
 		case map[string]any:
 			var ok bool
 			if doc, ok = node[key]; !ok {
-				return "", false
+				return nil, false
 			}
 		case []any:
-			// A number steps into a list: "systems.0.dhw.0.current_temperature".
 			i, err := strconv.Atoi(key)
 			if err != nil || i < 0 || i >= len(node) {
-				return "", false
+				return nil, false
 			}
 			doc = node[i]
 		default:
-			return "", false
+			return nil, false
 		}
+	}
+	return doc, true
+}
+
+func extractValue(payload []byte, field string) (string, bool) {
+	if field == "" {
+		return strings.TrimSpace(string(payload)), true
+	}
+
+	doc, ok := walk(payload, field)
+	if !ok {
+		return "", false
 	}
 
 	switch v := doc.(type) {
@@ -370,6 +383,10 @@ func parseWindow(text string) (window, error) {
 }
 
 func parseClock(text string) (int, error) {
+	// the end of the day, as time programmes write it
+	if strings.TrimSpace(text) == "24:00" {
+		return 24 * 60, nil
+	}
 	t, err := time.Parse("15:04", strings.TrimSpace(text))
 	if err != nil {
 		return 0, fmt.Errorf("%q is not a time (HH:MM)", strings.TrimSpace(text))
@@ -384,20 +401,108 @@ func (w window) contains(minute int) bool {
 	return minute >= w.start || minute < w.end
 }
 
-// activeAt reports whether the rule may start an alert at this time. A rule
-// without windows always may.
-func (r *Rule) activeAt(now time.Time) bool {
-	if len(r.active) == 0 {
-		return true
-	}
+// schedule is when a rule may start an alert: the same windows every day, or
+// windows per weekday.
+type schedule struct {
+	daily   []window
+	weekly  map[time.Weekday][]window
+	perDay  bool
+	defined bool
+}
+
+func (s schedule) contains(now time.Time) bool {
 	local := now.Local()
 	minute := local.Hour()*60 + local.Minute()
-	for _, w := range r.active {
+	windows := s.daily
+	if s.perDay {
+		windows = s.weekly[local.Weekday()]
+	}
+	for _, w := range windows {
 		if w.contains(minute) {
 			return true
 		}
 	}
 	return false
+}
+
+var weekdays = map[string]time.Weekday{
+	"sunday": time.Sunday, "monday": time.Monday, "tuesday": time.Tuesday, "wednesday": time.Wednesday,
+	"thursday": time.Thursday, "friday": time.Friday, "saturday": time.Saturday,
+}
+
+// scheduleFrom reads the windows at a dot path of a JSON message: a list of
+// {"start", "end"}, or an object with such a list per weekday. ok is false
+// when there is nothing readable; a readable schedule without any window is
+// a schedule (never active).
+func scheduleFrom(payload []byte, field string) (schedule, bool) {
+	node, ok := walk(payload, field)
+	if !ok {
+		return schedule{}, false
+	}
+	switch v := node.(type) {
+	case []any:
+		windows, ok := windowsOf(v)
+		if !ok {
+			return schedule{}, false
+		}
+		return schedule{daily: windows, defined: true}, true
+	case map[string]any:
+		weekly := map[time.Weekday][]window{}
+		found := false
+		for name, day := range weekdays {
+			list, isList := v[name].([]any)
+			if !isList {
+				continue
+			}
+			windows, ok := windowsOf(list)
+			if !ok {
+				return schedule{}, false
+			}
+			weekly[day] = windows
+			found = true
+		}
+		if !found {
+			return schedule{}, false
+		}
+		return schedule{weekly: weekly, perDay: true, defined: true}, true
+	}
+	return schedule{}, false
+}
+
+func windowsOf(list []any) ([]window, bool) {
+	windows := make([]window, 0, len(list))
+	for _, item := range list {
+		slot, ok := item.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		from, _ := slot["start"].(string)
+		to, _ := slot["end"].(string)
+		w, err := parseWindow(from + "-" + to)
+		if err != nil {
+			return nil, false
+		}
+		windows = append(windows, w)
+	}
+	return windows, true
+}
+
+// timed reports whether the rule is limited to times of the day at all.
+func (r *Rule) timed() bool {
+	return len(r.active) > 0 || r.cfg.ActiveField != ""
+}
+
+// activeAt reports whether the rule may start an alert at this time: by the
+// schedule its last message carried, else by its configured windows. A rule
+// without either always may.
+func (r *Rule) activeAt(now time.Time, fromMessage schedule) bool {
+	if fromMessage.defined {
+		return fromMessage.contains(now)
+	}
+	if len(r.active) == 0 {
+		return true
+	}
+	return schedule{daily: r.active}.contains(now)
 }
 
 func (r *Rule) summary() string {
@@ -431,7 +536,10 @@ func (r *Rule) summary() string {
 		if r.cfg.For > 0 {
 			cond += " for " + humanDuration(r.cfg.For.Std())
 		}
-		if len(r.cfg.Active) > 0 {
+		switch {
+		case r.cfg.ActiveField != "":
+			cond += " during the times in " + r.cfg.ActiveField
+		case len(r.cfg.Active) > 0:
 			cond += " between " + strings.Join(r.cfg.Active, ", ")
 		}
 		return cond

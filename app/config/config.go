@@ -115,6 +115,12 @@ type RuleConfig struct {
 	// already fired stays until the condition clears. Only valid for type
 	// "state".
 	Active []string `json:"active,omitempty"`
+	// ActiveField reads those windows from the message itself, so the rule
+	// follows a time programme that is changed on the device: a dot path to a
+	// list of {"start": "09:30", "end": "17:00"}, or to an object with such a
+	// list per weekday ("monday" ... "sunday"). While a message carries no
+	// readable schedule there, Active applies (or, without it, any time).
+	ActiveField string `json:"active_field,omitempty"`
 
 	For    Duration `json:"for,omitempty"`
 	Count  int      `json:"count,omitempty"`
