@@ -271,8 +271,8 @@
       },
       {
         "name": "hot-water-not-charged",
-        "description": "the hot water cylinder has not been above 40 °C for 18 hours: the daily charge did not happen or did not get there",
-        "title": "Hot water was not charged for 18 hours ({value} °C)",
+        "description": "the hot water cylinder is charged between 09:30 and 17:00 and normally passes 40 °C within three and a half hours; five hours into the window it still has not. Outside the window a cold cylinder is normal (after an evening bath it stays cold for 17 hours)",
+        "title": "Hot water is not being charged ({value} °C)",
         "resolved_title": "Hot water cylinder is charged again",
         "type": "state",
         "topics": [
@@ -282,7 +282,10 @@
           "field": "systems.0.dhw.0.current_temperature",
           "lt": 40
         },
-        "for": "18h",
+        "active": [
+          "09:30-17:00"
+        ],
+        "for": "5h",
         "repeat": "24h"
       },
       {
@@ -362,7 +365,7 @@
         "title": "{namespace}/{pod} restarted {value} times within an hour",
         "resolved_title": "{namespace}/{pod} stopped restarting",
         "type": "promql",
-        "query": "max by (namespace, pod) (round(increase(kube_pod_container_status_restarts_total[1h]))) > 3",
+        "query": "max by (namespace, pod) (round(increase(kube_pod_container_status_restarts_total[1h]))) > 3 and on (namespace, pod) kube_pod_info",
         "watch": "max by (namespace, pod) (kube_pod_container_status_restarts_total)",
         "repeat": "24h"
       },
@@ -372,7 +375,7 @@
         "title": "{namespace}/{pod} was OOM-killed",
         "resolved_title": "{namespace}/{pod}: no further OOM kills",
         "type": "promql",
-        "query": "max by (namespace, pod) (kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\"} == 1 and on(namespace, pod, container) increase(kube_pod_container_status_restarts_total[1h]) > 0)",
+        "query": "max by (namespace, pod) (kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\"} == 1 and on(namespace, pod, container) increase(kube_pod_container_status_restarts_total[1h]) > 0) and on (namespace, pod) kube_pod_info",
         "watch": "max by (namespace, pod) (kube_pod_container_status_restarts_total)",
         "repeat": "24h"
       },

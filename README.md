@@ -44,6 +44,13 @@ single wildcard rule covers every service that follows the same convention.
   (`"field": "systems.0.dhw.0.current_temperature"`). Operators: `equals`, `not_equals`, `regex`,
   `lt`, `gt`; all that are set must hold.
 - `for`, `within`, `repeat` — Go durations (`"90s"`, `"10m"`, `"24h"`).
+- `active` — for a `state` rule: the times of the day at which it may start,
+  in local time (`TZ`): `"active": ["09:30-17:00"]`, several windows allowed,
+  `"22:00-06:00"` runs over midnight. Outside of them the condition does not
+  count and what was pending is dropped; `for` starts when a window opens. An
+  alert that has fired stays until the condition clears. Use it where a value
+  is only expected at certain times: a cylinder that is charged by a time
+  programme is cold in the morning without anything being wrong.
 - `repeat` — re-send a still-firing alert at this interval. Omit for one mail.
 - `recovery` — send a mail when the alert resolves. Defaults to `true`.
 
@@ -82,6 +89,10 @@ receiver nobody reads. A `promql` rule puts them into the same mails instead.
   Labels added by a ServiceMonitor, like the *exporter's* `pod`, are not
   recognisable as such: aggregate them away (`max by (mountpoint) (...)`), or a
   restarted exporter resolves the alert and raises it again.
+- A range like `increase(...[1h])` keeps returning a series for up to that
+  long after its source is gone: the alert for a pod that was deleted an hour
+  ago would stay. Tie such a query to what still exists, as the example rules
+  for pods do: `... and on (namespace, pod) kube_pod_info`.
 - **Give every rule a `watch` query.** A query with a threshold returns nothing
   while all is well — and also nothing when its metric no longer exists
   (exporter down, metric renamed, dropped at scrape time). `watch` is the same
@@ -127,7 +138,7 @@ metric does not exist never returns a series.
 | `heating-water-pressure` | water pressure < 1.0 bar for 30m | mqtt-vaillant |
 | `heating-cycling` | more than 12 starts of the heat generator in 24 hours, for 1h | mqtt-vaillant with a history of 24 hours |
 | `hot-water-empty` | cylinder < 30 °C for 30m | mqtt-vaillant |
-| `hot-water-not-charged` | cylinder < 40 °C for 18h | mqtt-vaillant |
+| `hot-water-not-charged` | cylinder < 40 °C for 5h, counted only between 09:30 and 17:00 (`active`) | mqtt-vaillant; set the window to the time programme of your hot water |
 | `room-cold` | room of the first zone < 18 °C for 2h | mqtt-vaillant |
 | `node-disk-full` | a filesystem is over 85 % for 15m | Prometheus + node-exporter |
 | `node-disk-filling` | at the rate of the last 6h the disk is full within 4 days, for 1h | Prometheus + node-exporter |

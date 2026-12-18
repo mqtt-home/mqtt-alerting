@@ -16,6 +16,8 @@ type Rule struct {
 	cfg      config.RuleConfig
 	regex    *regexp.Regexp
 	recovery bool
+	// active: the windows of the day in which a state rule may start
+	active []window
 }
 
 func compileRules(cfgs []config.RuleConfig) ([]*Rule, error) {
@@ -74,6 +76,19 @@ func compileRule(rc config.RuleConfig) (*Rule, error) {
 
 	if rc.Watch != "" && rc.Type != config.RulePromQL {
 		return nil, fmt.Errorf("watch is only valid for type %q", config.RulePromQL)
+	}
+
+	if len(rc.Active) > 0 {
+		if rc.Type != config.RuleState {
+			return nil, fmt.Errorf("active is only valid for type %q", config.RuleState)
+		}
+		for _, text := range rc.Active {
+			w, err := parseWindow(text)
+			if err != nil {
+				return nil, fmt.Errorf("active: %w", err)
+			}
+			r.active = append(r.active, w)
+		}
 	}
 
 	if rc.Group && rc.Type != config.RuleSilence {
@@ -331,6 +346,60 @@ func humanDuration(d time.Duration) string {
 }
 
 // summary is the one-line, human readable form of the rule for the UI and mails.
+// window is a time of the day, in minutes since midnight. end < start runs
+// over midnight.
+type window struct{ start, end int }
+
+func parseWindow(text string) (window, error) {
+	from, to, ok := strings.Cut(text, "-")
+	if !ok {
+		return window{}, fmt.Errorf("%q: want HH:MM-HH:MM", text)
+	}
+	start, err := parseClock(from)
+	if err != nil {
+		return window{}, fmt.Errorf("%q: %w", text, err)
+	}
+	end, err := parseClock(to)
+	if err != nil {
+		return window{}, fmt.Errorf("%q: %w", text, err)
+	}
+	if start == end {
+		return window{}, fmt.Errorf("%q: start and end are the same", text)
+	}
+	return window{start: start, end: end}, nil
+}
+
+func parseClock(text string) (int, error) {
+	t, err := time.Parse("15:04", strings.TrimSpace(text))
+	if err != nil {
+		return 0, fmt.Errorf("%q is not a time (HH:MM)", strings.TrimSpace(text))
+	}
+	return t.Hour()*60 + t.Minute(), nil
+}
+
+func (w window) contains(minute int) bool {
+	if w.start < w.end {
+		return minute >= w.start && minute < w.end
+	}
+	return minute >= w.start || minute < w.end
+}
+
+// activeAt reports whether the rule may start an alert at this time. A rule
+// without windows always may.
+func (r *Rule) activeAt(now time.Time) bool {
+	if len(r.active) == 0 {
+		return true
+	}
+	local := now.Local()
+	minute := local.Hour()*60 + local.Minute()
+	for _, w := range r.active {
+		if w.contains(minute) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *Rule) summary() string {
 	cond := ""
 	if c := r.cfg.Condition; c != nil {
@@ -360,7 +429,10 @@ func (r *Rule) summary() string {
 	switch r.cfg.Type {
 	case config.RuleState:
 		if r.cfg.For > 0 {
-			return cond + " for " + humanDuration(r.cfg.For.Std())
+			cond += " for " + humanDuration(r.cfg.For.Std())
+		}
+		if len(r.cfg.Active) > 0 {
+			cond += " between " + strings.Join(r.cfg.Active, ", ")
 		}
 		return cond
 	case config.RuleCount:

@@ -106,6 +106,9 @@ type instance struct {
 	lastHit   string
 	lastHitAt time.Time
 
+	// state with "active" windows: the condition holds right now, whether or
+	// not it counts (matchSince is only set inside a window)
+	matching bool
 	// state / count: when the condition started to hold (zero: it doesn't)
 	matchSince time.Time
 	value      string
@@ -286,8 +289,11 @@ func (e *Engine) HandleMessage(topic string, payload []byte, now time.Time) {
 
 		case config.RuleState:
 			ok, value := r.matches(payload)
+			inst.matching = ok
 			if ok {
-				if inst.matchSince.IsZero() {
+				// Outside the rule's active windows the condition does not
+				// count; evaluate starts the clock when a window opens.
+				if inst.matchSince.IsZero() && r.activeAt(now) {
 					inst.matchSince = now
 				}
 				inst.value = value
@@ -339,6 +345,17 @@ func (e *Engine) evaluate(now time.Time) []Event {
 
 		switch r.cfg.Type {
 		case config.RuleState, config.RulePromQL:
+			if len(r.active) > 0 && !inst.firing {
+				switch active := r.activeAt(now); {
+				case !active:
+					// The window closed: what was pending is dropped. An
+					// alert that fired stays until the condition clears.
+					inst.matchSince = time.Time{}
+				case inst.matching && inst.matchSince.IsZero():
+					// The window opened while the condition already held.
+					inst.matchSince = now
+				}
+			}
 			shouldFire = !inst.matchSince.IsZero() && now.Sub(inst.matchSince) >= r.cfg.For.Std()
 
 		case config.RuleSilence:

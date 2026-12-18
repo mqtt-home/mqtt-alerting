@@ -108,6 +108,14 @@ type RuleConfig struct {
 	// topic below it on its own. Only valid for type "silence".
 	Group bool `json:"group,omitempty"`
 
+	// Active limits when a state rule may start: time windows of the day in
+	// local time, "09:30-17:00" (one that ends before it starts runs over
+	// midnight). Outside of them the condition does not count and a pending
+	// alert is dropped; "for" starts when a window opens. An alert that
+	// already fired stays until the condition clears. Only valid for type
+	// "state".
+	Active []string `json:"active,omitempty"`
+
 	For    Duration `json:"for,omitempty"`
 	Count  int      `json:"count,omitempty"`
 	Within Duration `json:"within,omitempty"`
