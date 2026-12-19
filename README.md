@@ -64,6 +64,9 @@ single wildcard rule covers every service that follows the same convention.
   it for what is only wrong in a season, such as an open ventilation bypass
   in the heating period. Outside of them the rule behaves as outside of
   `active`; both can be combined.
+- `quiet_pending` — do not list the rule as pending while its `for` runs.
+  For a `for` that is a deadline rather than a debounce: a cylinder that is
+  cold when its charge window opens is normal, not a warning.
 - `repeat` — re-send a still-firing alert at this interval. Omit for one mail.
 - `recovery` — send a mail when the alert resolves. Defaults to `true`.
 

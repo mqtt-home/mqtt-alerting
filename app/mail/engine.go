@@ -519,7 +519,7 @@ func (e *Engine) GetStatus() Status {
 	pendingCount := map[string]int{}
 	for _, inst := range e.instances {
 		watching[inst.rule.Name()]++
-		pending := !inst.matchSince.IsZero() && (inst.rule.cfg.Type == config.RuleState || inst.rule.cfg.Type == config.RulePromQL)
+		pending := !inst.matchSince.IsZero() && !inst.rule.cfg.QuietPending && (inst.rule.cfg.Type == config.RuleState || inst.rule.cfg.Type == config.RulePromQL)
 		if inst.firing {
 			firing[inst.rule.Name()]++
 		} else if pending {

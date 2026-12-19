@@ -127,6 +127,12 @@ type RuleConfig struct {
 	// of its Active windows. Only valid for type "state".
 	ActiveDates []string `json:"active_dates,omitempty"`
 
+	// QuietPending keeps a state or promql rule out of the list of alerts
+	// while it is only pending. For rules whose "for" is a deadline rather
+	// than a debounce: the hot water is below 40 °C every morning when the
+	// charge window opens, and that is no warning until the time is up.
+	QuietPending bool `json:"quiet_pending,omitempty"`
+
 	For    Duration `json:"for,omitempty"`
 	Count  int      `json:"count,omitempty"`
 	Within Duration `json:"within,omitempty"`

@@ -282,3 +282,25 @@ func TestActiveDatesAreValidated(t *testing.T) {
 		}
 	}
 }
+
+// Cold when the charge window opens is every morning's normal state: the rule
+// counts towards its deadline without being listed as a warning.
+func TestQuietPendingIsNotListedUntilItFires(t *testing.T) {
+	e, got := newEngine(t, `[{
+		"name": "hot-water-not-charged", "type": "state",
+		"topics": ["home/vaillant/status"],
+		"condition": {"field": "temp", "lt": 40},
+		"active": ["09:30-17:00"], "for": "5h", "quiet_pending": true
+	}]`)
+	cold(e, at(9, 0))
+	e.Tick(at(9, 30))
+	e.Tick(at(10, 0))
+	st := e.GetStatus()
+	if len(st.Alerts) != 0 || st.Rules[0].Pending != 0 || st.Rules[0].OK != 1 {
+		t.Fatalf("listed while pending: alerts=%d pending=%d ok=%d", len(st.Alerts), st.Rules[0].Pending, st.Rules[0].OK)
+	}
+	e.Tick(at(14, 30))
+	if firing(got) != 1 || len(e.GetStatus().Alerts) != 1 {
+		t.Fatalf("did not fire at the deadline: %s", kinds(*got))
+	}
+}
