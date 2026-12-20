@@ -265,24 +265,35 @@ func walk(payload []byte, field string) (any, bool) {
 	if err := json.Unmarshal(payload, &doc); err != nil {
 		return nil, false
 	}
-	for _, key := range strings.Split(field, ".") {
-		switch node := doc.(type) {
-		case map[string]any:
-			var ok bool
-			if doc, ok = node[key]; !ok {
-				return nil, false
+	return descend(doc, strings.Split(field, "."))
+}
+
+// descend follows the keys into doc. A key of the message may itself contain
+// dots ("wlan1.Status" from the FRITZ!Box bridge), so at an object the longest
+// run of keys that names a member is taken first.
+func descend(doc any, keys []string) (any, bool) {
+	if len(keys) == 0 {
+		return doc, true
+	}
+	switch node := doc.(type) {
+	case map[string]any:
+		for n := len(keys); n >= 1; n-- {
+			child, ok := node[strings.Join(keys[:n], ".")]
+			if !ok {
+				continue
 			}
-		case []any:
-			i, err := strconv.Atoi(key)
-			if err != nil || i < 0 || i >= len(node) {
-				return nil, false
+			if v, ok := descend(child, keys[n:]); ok {
+				return v, true
 			}
-			doc = node[i]
-		default:
+		}
+	case []any:
+		i, err := strconv.Atoi(keys[0])
+		if err != nil || i < 0 || i >= len(node) {
 			return nil, false
 		}
+		return descend(node[i], keys[1:])
 	}
-	return doc, true
+	return nil, false
 }
 
 func extractValue(payload []byte, field string) (string, bool) {

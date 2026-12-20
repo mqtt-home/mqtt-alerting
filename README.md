@@ -41,7 +41,8 @@ single wildcard rule covers every service that follows the same convention.
   without `/#`), `{topic}`, `{value}`, `{rule}`.
 - `condition` — tests the raw payload, or with `field` a dot path into a JSON
   payload (`"field": "battery"`); a number steps into a list
-  (`"field": "systems.0.dhw.0.current_temperature"`). Operators: `equals`, `not_equals`, `regex`,
+  (`"field": "systems.0.dhw.0.current_temperature"`). A key that
+  itself contains dots (`"wlan1.Status"`) is found as well. Operators: `equals`, `not_equals`, `regex`,
   `lt`, `gt`; all that are set must hold.
 - `for`, `within`, `repeat` — Go durations (`"90s"`, `"10m"`, `"24h"`).
 - `active` — for a `state` rule: the times of the day at which it may start,

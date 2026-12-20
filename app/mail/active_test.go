@@ -304,3 +304,17 @@ func TestQuietPendingIsNotListedUntilItFires(t *testing.T) {
 		t.Fatalf("did not fire at the deadline: %s", kinds(*got))
 	}
 }
+
+func TestFieldWithDotsInTheKey(t *testing.T) {
+	msg := []byte(`{"wlan1.Status": "Up", "wlan1": {"Status": "nested"}, "a.b": {"c.d": [{"e": 7}]}, "plain": {"x": 1}}`)
+	for field, want := range map[string]string{
+		"wlan1.Status": "Up", "a.b.c.d.0.e": "7", "plain.x": "1",
+	} {
+		if got, ok := extractValue(msg, field); !ok || got != want {
+			t.Errorf("%s: got %q %v, want %q", field, got, ok, want)
+		}
+	}
+	if _, ok := extractValue(msg, "wlan1.Missing"); ok {
+		t.Error("found a field that is not there")
+	}
+}
